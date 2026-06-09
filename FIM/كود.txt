@@ -1,0 +1,89 @@
+import os
+import hashlib
+import time
+from datetime import datetime
+
+class FileIntegrityMonitor:
+    def __init__(self, target_directory):
+        self.target_directory = target_directory
+        self.file_hashes = {}  # قاموس لتخزين البصمات الأصلية للملفات
+        
+    def calculate_sha256(self, file_path):
+        """حساب بصمة SHA-256 لأي ملف لضمان سلامته"""
+        sha256_hash = hashlib.sha256()
+        try:
+            with open(file_path, "rb") as f:
+                # قراءة الملف على أجزاء صغيرة للحفاظ على ذاكرة الجهاز (Buffer)
+                for byte_block in iter(lambda: f.read(4096), b""):
+                    sha256_hash.update(byte_block)
+            return sha256_hash.hexdigest()
+        except (FilePathError, PermissionError):
+            # تجنب توقف السكربت في حال كان الملف قيد الاستخدام أو محمي
+            return None
+
+    def initialize_baseline(self):
+        """أخذ لقطة أولية (Baseline) لجميع الملفات وتخزين بصماتها"""
+        print(f"[{datetime.now().strftime('%H:%M:%S')}] 🟢 جاري إنشاء البصمة المرجعية (Baseline) للمجلد...")
+        if not os.path.exists(self.target_directory):
+            print("❌ المجلد المحدد غير موجود!")
+            return False
+            
+        for root, _, files in os.walk(self.target_directory):
+            for file in files:
+                full_path = os.path.join(root, file)
+                file_hash = self.calculate_sha256(full_path)
+                if file_hash:
+                    self.file_hashes[full_path] = file_hash
+        
+        print(f"✅ تم بنجاح أرشفة بصمات ({len(self.file_hashes)}) ملفاً. النظام الآن تحت المراقبة الأمنية.\n")
+        return True
+
+    def monitor(self, interval=5):
+        """بدء مراقبة المجلد بشكل مستمر كل X ثوانٍ"""
+        print("🔍 [FileGuard] يعمل الآن في الخلفية... سيتم إطلاق إنذار في حال أي تعديل أو اختراق.")
+        print("-" * 80)
+        try:
+            while True:
+                time.sleep(interval)
+                current_files = []
+
+                # الفحص الدوري ومقارنة البصمات
+                for root, _, files in os.walk(self.target_directory):
+                    for file in files:
+                        full_path = os.path.join(root, file)
+                        current_files.append(full_path)
+                        current_hash = self.calculate_sha256(full_path)
+
+                        # 1. كشف الملفات المعدلة (Modified Files)
+                        if full_path in self.file_hashes:
+                            if self.file_hashes[full_path] != current_hash:
+                                print(f"🚨 [ALERT] [{datetime.now().strftime('%H:%M:%S')}] تم تعديل ملف حساس!")
+                                print(f"   📂 المسار: {full_path}")
+                                print(f"   ⚠️ البصمة تغيرت! محاولة اختراق أو تخريب محتملة.\n")
+                                self.file_hashes[full_path] = current_hash # تحديث البصمة بعد التنبيه
+                        
+                        # 2. كشف الملفات الجديدة (New Files/Malware Dropped)
+                        else:
+                            print(f"⚠️ [WARNING] [{datetime.now().strftime('%H:%M:%S')}] تم إضافة ملف جديد للمجلد!")
+                            print(f"   📂 المسار: {full_path}\n")
+                            self.file_hashes[full_path] = current_hash
+
+                # 3. كشف الملفات المحذوفة (Deleted Files)
+                for cached_file in list(self.file_hashes.keys()):
+                    if cached_file not in current_files:
+                        print(f"🗑️ [INFO] [{datetime.now().strftime('%H:%M:%S')}] تم حذف ملف من المجلد.")
+                        print(f"   📂 المسار: {cached_file}\n")
+                        del self.file_hashes[cached_file]
+
+        except KeyboardInterrupt:
+            print("\n🛑 تم إيقاف نظام المراقبة الأمنية من قبل المستخدم.")
+
+if __name__ == "__main__":
+    print(" 🛡️ FileGuard: File Integrity Monitor (FIM) 🛡️ ")
+    
+    # يمكنك إنشاء مجلد تجريبي باسم "sensitive_data" واختباره
+    target_folder = input("📂 أدخل مسار المجلد المراد مراقبته أمنياً: ").strip()
+    
+    fim = FileIntegrityMonitor(target_folder)
+    if fim.initialize_baseline():
+        fim.monitor(interval=3) # يفحص المجلد كل 3 ثوانٍ
